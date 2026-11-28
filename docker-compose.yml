@@ -1,0 +1,102 @@
+# One-command demo/dev stack: the Java app plus every piece of
+# infrastructure it uses in the "docker" Spring profile - PostgreSQL,
+# Redis (caching), and Zipkin (distributed tracing).
+#
+# Usage:
+#   docker compose up --build
+#
+# Then open http://localhost:8080 for the dashboard, and
+# http://localhost:9411 for the Zipkin UI.
+#
+# Network exposure (security): PostgreSQL and Redis are deliberately NOT
+# published to the host - only the app container can reach them over the
+# private compose network. (A network-reachable Redis/Postgres with weak or
+# no authentication is one of the most commonly exploited misconfigurations.)
+# Zipkin's UI is bound to localhost only. Only the app's own ports are public.
+#
+# Optional secrets (a .env file or environment variables):  JWT_SECRET,
+# ANALYZER_API_KEY, SEED_PASSWORD, DB_PASSWORD, REDIS_PASSWORD
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: labdb
+      POSTGRES_USER: labuser
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-labpassword}
+    # no "ports:" - reachable only from the app container
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labuser -d labdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-labredispassword}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-labredispassword}
+    # no "ports:" - reachable only from the app container
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  zipkin:
+    image: openzipkin/zipkin:3
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9411:9411"   # trace UI: this machine only
+    security_opt:
+      - no-new-privileges:true
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      zipkin:
+        condition: service_started
+    ports:
+      - "8080:8080"   # REST / GraphQL / dashboard
+      - "127.0.0.1:6565:6565"   # gRPC analyzer interface: this machine only
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: labdb
+      DB_USERNAME: labuser
+      DB_PASSWORD: ${DB_PASSWORD:-labpassword}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-labredispassword}
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      # Secrets: leave EMPTY to let the app generate random ones at startup
+      # (printed in `docker compose logs app`), or set your own in a .env file.
+      # There is intentionally no built-in default for any of them.
+      JWT_SECRET: ${JWT_SECRET:-}
+      ANALYZER_API_KEY: ${ANALYZER_API_KEY:-}
+      SEED_PASSWORD: ${SEED_PASSWORD:-}
+      # Inside the container the gRPC server must listen on all interfaces; the
+      # host port mapping below restricts who can actually reach it.
+      GRPC_BIND_ADDRESS: 0.0.0.0
+      CORS_ALLOWED_ORIGINS: http://localhost:8080
+
+volumes:
+  postgres-data:

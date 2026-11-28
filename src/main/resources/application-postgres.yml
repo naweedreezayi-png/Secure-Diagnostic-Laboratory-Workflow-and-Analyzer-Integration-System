@@ -1,0 +1,29 @@
+# Local PostgreSQL profile (no Docker needed) - a "real" database server
+# instead of the default file-based H2.
+#
+# 1) Install PostgreSQL 15/16 and create the database once (psql -U postgres):
+#      CREATE USER labuser WITH PASSWORD 'labpassword';
+#      CREATE DATABASE labdb OWNER labuser;
+# 2) Run the app with this profile:
+#      IntelliJ : Run configuration > "Active profiles" = postgres
+#      Maven    : mvn spring-boot:run "-Dspring-boot.run.profiles=postgres"
+#
+# Tables are created automatically on first start (ddl-auto: update).
+# Override the connection with environment variables if yours differs:
+#   DB_HOST, DB_PORT, DB_NAME, DB_USERNAME, DB_PASSWORD
+# Use a strong password for anything beyond a local demo.
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:labdb}
+    driver-class-name: org.postgresql.Driver
+    username: ${DB_USERNAME:labuser}
+    password: ${DB_PASSWORD:labpassword}
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+  h2:
+    console:
+      enabled: false

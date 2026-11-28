@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package labworkflow.analyzer.v1;
+
+option java_multiple_files = true;
+option java_package = "com.kabul.labworkflow.grpc.proto";
+option java_outer_classname = "AnalyzerProto";
+
+// gRPC contract used by physical diagnostic analyzers to submit results
+// and heartbeat/status messages. Implements REQ-4.3.2, REQ-4.3.3, REQ-4.3.4.
+service AnalyzerService {
+  // Analyzer pushes a completed test result for a specimen.
+  rpc SubmitResult (ResultSubmission) returns (ResultAck);
+
+  // Analyzer periodically reports liveness / instrument status.
+  rpc ReportStatus (AnalyzerStatus) returns (StatusAck);
+}
+
+message ResultSubmission {
+  string analyzer_id = 1;         // identifies the physical instrument
+  string specimen_barcode = 2;    // links the result to a specimen (REQ-4.2.1)
+  string test_code = 3;           // must match a TestDefinition (REQ-4.1.*)
+  string result_value = 4;        // raw measured value
+  string unit = 5;                // unit of measurement
+  int64 measured_at_epoch_ms = 6; // instrument-side timestamp
+  string raw_payload_json = 7;    // optional full instrument payload for audit
+}
+
+message ResultAck {
+  bool accepted = 1;
+  string result_id = 2;           // internal result identifier, if accepted
+  string qc_status = 3;           // PASSED | FAILED | PENDING
+  string message = 4;             // human-readable reason, especially on rejection
+}
+
+message AnalyzerStatus {
+  string analyzer_id = 1;
+  string status = 2;              // ONLINE | OFFLINE | ERROR | MAINTENANCE
+  string detail = 3;
+  int64 reported_at_epoch_ms = 4;
+}
+
+message StatusAck {
+  bool received = 1;
+}

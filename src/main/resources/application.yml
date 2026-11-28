@@ -1,0 +1,148 @@
+server:
+  port: 8082
+  # --- Hardening against resource-exhaustion / slow-client (DoS) attacks ---
+  max-http-request-header-size: 16KB
+  tomcat:
+    max-http-form-post-size: 64KB
+    max-swallow-size: 1MB
+    connection-timeout: 10s
+    max-connections: 4096
+    accept-count: 100
+    threads:
+      max: 200
+  # --- Never leak internals in error responses (stack traces, messages) ---
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
+
+spring:
+  application:
+    name: secure-diagnostic-lab-workflow
+
+  autoconfigure:
+    exclude:
+      # We authenticate with our own JWT filter + UserRepository. Without this,
+      # Spring Boot also creates a default "user" account with a random password
+      # that it prints to the log - an unused credential that should not exist.
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:default}
+
+  # PERSISTENT database: data is stored in ./data/labdb.mv.db and survives
+  # restarts (the old jdbc:h2:mem: URL kept everything only in memory, so all
+  # orders/results were lost every time the app stopped). Use the "docker"
+  # profile for PostgreSQL.
+  datasource:
+    url: jdbc:h2:file:./data/labdb;DB_CLOSE_ON_EXIT=FALSE;MODE=LEGACY
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+
+  h2:
+    console:
+      # Off by default: the H2 web console is a classic attack surface. To look
+      # inside the database either use IntelliJ's Database tool (URL
+      # jdbc:h2:file:./data/labdb, user sa, empty password), or set
+      # H2_CONSOLE_ENABLED=true for a short LOCAL session and open
+      # http://localhost:8082/h2-console - when enabled it only accepts requests
+      # from this machine (see H2ConsoleSecurityConfig).
+      enabled: ${H2_CONSOLE_ENABLED:false}
+      path: /h2-console
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  graphql:
+    schema:
+      introspection:
+        enabled: false   # do not let strangers map the whole API with __schema
+    graphiql:
+      enabled: ${GRAPHIQL_ENABLED:false}   # off: the page cannot load under the strict CSP + JWT auth; test GraphQL with PowerShell/Postman instead
+    path: /graphql
+
+  # --- Caching (read-performance) ---
+  # Defaults to the built-in simple (in-memory, single-instance) cache
+  # manager so the app runs with zero extra infrastructure. The "docker"
+  # profile (application-docker.yml) switches this to Redis.
+  cache:
+    type: simple
+
+  data:
+    redis:
+      repositories:
+        enabled: false   # Redis is only a cache here; no Redis repositories exist
+
+  # --- Distributed tracing (end-to-end request correlation across
+  #     REST, GraphQL and gRPC) ---
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+# --- gRPC server: analyzer integration interface (REQ-4.3.2) ---
+grpc:
+  server:
+    port: 6565
+    # Listen on this machine only by default: the analyzer interface must not be
+    # reachable from the whole network. Set GRPC_BIND_ADDRESS=0.0.0.0 only when
+    # real analyzers on other machines must connect (and then put TLS in front).
+    address: ${GRPC_BIND_ADDRESS:127.0.0.1}
+    # Refuse oversized messages (a result is a few hundred bytes).
+    max-inbound-message-size: 64KB
+    # Plaintext is used here only to keep the local/course demo simple. Calls are
+    # authenticated with the analyzer API key (see GrpcSecurityConfig); enable
+    # TLS for anything beyond a local demo.
+
+# --- Application-specific configuration ---
+app:
+  jwt:
+    # NO default secret on purpose. A default shipped inside the project is
+    # public knowledge and would let anyone forge an administrator token. If
+    # JWT_SECRET is empty the app generates a random key for this run (logins
+    # end on restart). Set JWT_SECRET (32+ random characters) to keep sessions.
+    secret: ${JWT_SECRET:}
+    access-token-minutes: 30
+    refresh-token-days: 7
+  login-rate-limit:
+    max-attempts: 5        # failures per window before a lockout
+    window-seconds: 60
+    lock-seconds: 300      # how long a locked IP+username / account stays locked
+  seed:
+    # Optional: one password (12+ chars) for ALL demo accounts. If empty, each
+    # account gets its own random password, printed once at first start.
+    password: ${SEED_PASSWORD:}
+  analyzer:
+    # Shared secret that analyzers send in the gRPC header "x-analyzer-key".
+    # If empty a random key is generated and printed at startup.
+    api-key: ${ANALYZER_API_KEY:}
+  sla:
+    # How often (ms) the SLA monitor scans for specimens stuck past their
+    # test's turnaround target (SRS 5.1 performance / safety requirements).
+    check-interval-ms: 60000
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8082,http://localhost:5173}
+  # Only enable when a trusted reverse proxy overwrites X-Forwarded-For;
+  # otherwise the header is attacker-controlled and would defeat rate limits.
+  trust-forwarded-headers: false
+  api-rate-limit:
+    requests-per-minute: 300
+
+logging:
+  level:
+    com.kabul.labworkflow: INFO

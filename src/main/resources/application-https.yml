@@ -1,0 +1,13 @@
+# Optional HTTPS for the built-in web server (SRS TBD-4 / SECURITY.md 2.2).
+# Activate with:  SPRING_PROFILES_ACTIVE=https
+# Needs a PKCS12 keystore: create a local test one with scripts/make-dev-certificate.ps1,
+# or point SSL_KEYSTORE_PATH at a real certificate. Also set
+# CORS_ALLOWED_ORIGINS=https://localhost:8082 when you open the dashboard over HTTPS.
+# Note: this secures REST/GraphQL/WebSocket only; the gRPC analyzer port is a separate listener.
+server:
+  ssl:
+    enabled: true
+    key-store: ${SSL_KEYSTORE_PATH:./data/labkeystore.p12}
+    key-store-password: ${SSL_KEYSTORE_PASSWORD}
+    key-store-type: PKCS12
+    key-alias: ${SSL_KEY_ALIAS:lab}

@@ -1,0 +1,44 @@
+# Read-only result API (REQ-4.8.2, REQ-4.8.3).
+# Only VERIFIED / RELEASED / AMENDED results are ever exposed here.
+# Pending or unverified results are never reachable through this schema.
+
+type Query {
+    "Fetch a single released/amended result by its id."
+    result(id: ID!): ResultView
+
+    "Fetch all released/amended results for a given order."
+    resultsByOrder(orderNumber: String!): [ResultView!]!
+
+    "Fetch all released/amended results for a given specimen barcode."
+    resultsBySpecimen(specimenBarcode: String!): [ResultView!]!
+}
+
+type ResultView {
+    id: ID!
+    orderNumber: String!
+    specimenBarcode: String!
+    testCode: String!
+    testName: String!
+    value: String!
+    unit: String
+    status: ResultStatus!
+    amended: Boolean!
+    verifiedBy: String
+    releasedAt: String
+    "Full correction history, oldest first. Empty for a never-corrected result."
+    history: [ResultVersionView!]!
+}
+
+type ResultVersionView {
+    versionNumber: Int!
+    value: String!
+    reason: String
+    recordedAt: String!
+    supersededBy: Int
+}
+
+enum ResultStatus {
+    VERIFIED
+    RELEASED
+    AMENDED
+}
